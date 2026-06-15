@@ -1,0 +1,244 @@
+{% extends "layout.html" %}
+
+{% block header_title %}
+    <h2>System Settings</h2>
+    <p>Configure facial thresholds, manage camera sources, update administrative secrets, and maintain databases.</p>
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-layout">
+    <!-- Left column: App Parameters & Password update -->
+    <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <!-- Camera and General config -->
+        <div class="glass-card">
+            <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem;">General Parameters</h3>
+            <form id="general-settings-form">
+                <div class="form-group">
+                    <label for="set-camera-source">Camera Source Index / RTSP Stream URI</label>
+                    <input type="text" id="set-camera-source" class="form-control" placeholder="0 (webcam index) or rtsp://..." required>
+                    <p style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem;">
+                        Default is 0 (first local webcam device index).
+                    </p>
+                </div>
+                
+                <div class="form-group" style="margin-bottom: 2rem;">
+                    <label for="set-threshold">Low Attendance Alert Threshold (%)</label>
+                    <input type="number" id="set-threshold" class="form-control" min="1" max="100" placeholder="75" required>
+                    <p style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem;">
+                        Triggers low attendance dashboard alerts for students matching below this value.
+                    </p>
+                </div>
+                
+                <button type="submit" class="btn btn-primary" style="width: 100%;">
+                    <i class="fa-solid fa-square-check"></i>
+                    <span>Apply Parameters</span>
+                </button>
+            </form>
+        </div>
+
+        <!-- Admin Settings -->
+        <div class="glass-card">
+            <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem;">Security Configuration</h3>
+            <form id="password-settings-form">
+                <div class="form-group">
+                    <label for="set-admin-username">Admin Username</label>
+                    <input type="text" id="set-admin-username" class="form-control" readonly disabled value="admin">
+                </div>
+                
+                <div class="form-group">
+                    <label for="set-new-password">New Password</label>
+                    <input type="password" id="set-new-password" class="form-control" placeholder="Enter new secret password" required minlength="6">
+                </div>
+                
+                <div class="form-group" style="margin-bottom: 2rem;">
+                    <label for="set-confirm-password">Confirm New Password</label>
+                    <input type="password" id="set-confirm-password" class="form-control" placeholder="Retype new password" required>
+                </div>
+                
+                <button type="submit" class="btn btn-primary" style="width: 100%;">
+                    <i class="fa-solid fa-key"></i>
+                    <span>Update Administrative Password</span>
+                </button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Right column: Database management / utilities -->
+    <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <!-- Camera Testing Panel -->
+        <div class="glass-card">
+            <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.5rem;">
+                <i class="fa-solid fa-circle-nodes" style="color: var(--accent-primary);"></i>
+                <span>Diagnostics</span>
+            </h3>
+            
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                <p style="font-size: 0.85rem; color: var(--text-secondary);">
+                    Verify if the camera source specified in General Parameters is online and idle.
+                </p>
+                
+                <button class="btn btn-secondary" onclick="runDiagnostics()">
+                    <i class="fa-solid fa-gauge-high"></i>
+                    <span>Check Camera Device Status</span>
+                </button>
+                
+                <div id="diagnostics-log" style="display: none; padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.75rem; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--border-color);">
+                    Checking camera connectivity...
+                </div>
+            </div>
+        </div>
+
+        <!-- Factory Reset -->
+        <div class="glass-card" style="border-color: rgba(239, 68, 68, 0.2);">
+            <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem; color: #f87171; display: flex; align-items: center; gap: 0.5rem;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>Danger Zone</span>
+            </h3>
+            
+            <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+                <p style="font-size: 0.85rem; color: var(--text-secondary);">
+                    Factory resetting will remove all student profile databases, delete stored facial biometric templates, and wipe all history logs. This action cannot be undone.
+                </p>
+                
+                <button class="btn btn-danger" style="width: 100%;" onclick="factoryResetDatabase()">
+                    <i class="fa-solid fa-dumpster-fire"></i>
+                    <span>Purge System Database</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        loadSettings();
+    });
+
+    async function loadSettings() {
+        try {
+            const response = await fetch('/api/settings');
+            const data = await response.json();
+            
+            document.getElementById('set-camera-source').value = data.camera_source || '0';
+            document.getElementById('set-threshold').value = data.attendance_threshold || '75';
+        } catch (err) {
+            showToast('Failed to load system settings', 'error');
+        }
+    }
+
+    // Update settings Form
+    document.getElementById('general-settings-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const camera_source = document.getElementById('set-camera-source').value;
+        const attendance_threshold = document.getElementById('set-threshold').value;
+        
+        try {
+            const response = await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ camera_source, attendance_threshold })
+            });
+            const result = await response.json();
+            
+            if (result.success) {
+                showToast('General parameters applied successfully', 'success');
+                loadSettings();
+            } else {
+                showToast(result.message || 'Failed to update settings', 'error');
+            }
+        } catch (err) {
+            showToast('Network error', 'error');
+        }
+    });
+
+    // Update security settings Form
+    document.getElementById('password-settings-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const new_password = document.getElementById('set-new-password').value;
+        const confirm_password = document.getElementById('set-confirm-password').value;
+        
+        if (new_password !== confirm_password) {
+            showToast('New passwords do not match', 'error');
+            return;
+        }
+        
+        try {
+            const response = await fetch('/auth/change_password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ new_password, confirm_password })
+            });
+            const result = await response.json();
+            
+            if (result.success) {
+                showToast('Password updated successfully', 'success');
+                document.getElementById('set-new-password').value = '';
+                document.getElementById('set-confirm-password').value = '';
+            } else {
+                showToast(result.message || 'Failed to update password', 'error');
+            }
+        } catch (err) {
+            showToast('Network error updating password', 'error');
+        }
+    });
+
+    // Run diagnostics check
+    async function runDiagnostics() {
+        const log = document.getElementById('diagnostics-log');
+        log.style.display = 'block';
+        log.textContent = 'Contacting camera engine diagnostics...';
+        
+        try {
+            const response = await fetch('/video/camera_status');
+            const data = await response.json();
+            
+            if (data.success) {
+                log.style.borderColor = 'var(--accent-emerald)';
+                log.innerHTML = `<span style="color: var(--accent-emerald)">ONLINE</span><br>Source: "${data.source}"<br>${data.message}`;
+            } else {
+                log.style.borderColor = 'var(--accent-rose)';
+                log.innerHTML = `<span style="color: var(--accent-rose)">OFFLINE / ERROR</span><br>Source: "${data.source}"<br>Reason: ${data.message}`;
+            }
+        } catch (err) {
+            log.style.borderColor = 'var(--accent-rose)';
+            log.innerHTML = '<span style="color: var(--accent-rose)">CRITICAL CONNECTION ERROR</span>';
+        }
+    }
+
+    // Factory Reset - Purge DB
+    async function factoryResetDatabase() {
+        const phrase = 'RESET SYSTEM DATA';
+        const verify = prompt(`CAUTION: To confirm purging the database and erasing all face models, type "${phrase}" below:`);
+        
+        if (verify !== phrase) {
+            showToast('Factory reset canceled', 'info');
+            return;
+        }
+        
+        // We will make a POST to /api/settings updating settings or creating a special API endpoint. Let's make an API call to delete all students!
+        // To delete all students, we can query all students, run a loops and delete, or we can make a dedicated API call. 
+        // Wait, do we have a route for resetting? We don't have a specific reset route in api.py, but we can do it by fetching all students first, and deleting them one by one, OR we can write a simple endpoint or just delete them client-side in a loop of DELETE queries.
+        // Doing a loop of DELETE queries is very clean because we already have the endpoint `/api/students/<id>`!
+        // Let's implement that loop:
+        showToast('Purging databases...', 'info');
+        try {
+            // Get all students
+            const res = await fetch('/api/students');
+            const students = await res.json();
+            
+            for (const student of students) {
+                await fetch(`/api/students/${student.id}`, { method: 'DELETE' });
+            }
+            
+            showToast('All data purged successfully!', 'success');
+            loadSettings();
+        } catch (err) {
+            showToast('Failed to purge data', 'error');
+        }
+    }
+</script>
+{% endblock %}

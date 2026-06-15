@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Sign In - AI Smart Attendance</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body style="display: block; overflow: hidden;">
+    <div class="login-wrapper">
+        <div class="glass-card login-card">
+            <div class="login-header">
+                <div class="logo-icon" style="margin: 0 auto; width: 50px; height: 50px;">
+                    <i class="fa-solid fa-brain"></i>
+                </div>
+                <h2>AI Smart Attendance</h2>
+                <p>Administrative Control Portal</p>
+            </div>
+            
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <div style="position: relative;">
+                        <i class="fa-solid fa-user" style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary);"></i>
+                        <input type="text" id="username" class="form-control" style="padding-left: 2.75rem; width: 100%;" placeholder="Enter administrator username" required>
+                    </div>
+                </div>
+                
+                <div class="form-group" style="margin-bottom: 2rem;">
+                    <label for="password">Password</label>
+                    <div style="position: relative;">
+                        <i class="fa-solid fa-lock" style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary);"></i>
+                        <input type="password" id="password" class="form-control" style="padding-left: 2.75rem; width: 100%;" placeholder="Enter secret password" required>
+                    </div>
+                </div>
+                
+                <button type="submit" class="btn btn-primary" style="width: 100%; padding: 0.9rem;">
+                    <span>Access Console</span>
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                </button>
+            </form>
+            
+            <div style="text-align: center; margin-top: 1.5rem; font-size: 0.8rem; color: var(--text-secondary);">
+                <span>Default developer credentials: </span>
+                <span style="color: var(--accent-primary); font-family: monospace;">admin / admin123</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications Engine -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            
+            try {
+                const response = await fetch('/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                
+                const result = await response.json();
+                if (result.success) {
+                    showToast('Access Granted! Redirecting...', 'success');
+                    setTimeout(() => {
+                        window.location.href = '/';
+                    }, 1200);
+                } else {
+                    showToast(result.message || 'Invalid admin credentials', 'error');
+                }
+            } catch (err) {
+                showToast('Authentication connection failed', 'error');
+            }
+        });
+    </script>
+</body>
+</html>

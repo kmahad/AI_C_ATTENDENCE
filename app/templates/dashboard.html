@@ -1,0 +1,208 @@
+{% extends "layout.html" %}
+
+{% block header_title %}
+    <h2>Analytics Dashboard</h2>
+    <p>System metrics, real-time presence counts, and trends logs.</p>
+{% endblock %}
+
+{% block content %}
+<!-- Metrics Stats Panel -->
+<div class="metrics-grid">
+    <div class="glass-card metric-card">
+        <div class="metric-info">
+            <h4>Total Students</h4>
+            <p id="stat-total-students">0</p>
+        </div>
+        <div class="metric-icon blue">
+            <i class="fa-solid fa-graduation-cap"></i>
+        </div>
+    </div>
+    
+    <div class="glass-card metric-card">
+        <div class="metric-info">
+            <h4>Present Today</h4>
+            <p id="stat-present-today">0</p>
+        </div>
+        <div class="metric-icon green">
+            <i class="fa-solid fa-user-check"></i>
+        </div>
+    </div>
+
+    <div class="glass-card metric-card">
+        <div class="metric-info">
+            <h4>Late Today</h4>
+            <p id="stat-late-today">0</p>
+        </div>
+        <div class="metric-icon violet">
+            <i class="fa-solid fa-clock"></i>
+        </div>
+    </div>
+
+    <div class="glass-card metric-card">
+        <div class="metric-info">
+            <h4>Avg Attendance</h4>
+            <p id="stat-avg-attendance">100%</p>
+        </div>
+        <div class="metric-icon rose">
+            <i class="fa-solid fa-chart-line"></i>
+        </div>
+    </div>
+</div>
+
+<!-- Charts & Sidebar Alerts -->
+<div class="dashboard-layout">
+    <!-- Left Column: Attendance Trends -->
+    <div class="glass-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+            <h3 style="font-size: 1.15rem; font-weight: 600;">Attendance Trends (Past 7 Days)</h3>
+            <span style="font-size: 0.8rem; color: var(--accent-primary); font-family: monospace;">LIVE METRICS</span>
+        </div>
+        <div class="chart-container">
+            <canvas id="trendsChart"></canvas>
+        </div>
+    </div>
+    
+    <!-- Right Column: Alerts Panel -->
+    <div class="glass-card">
+        <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.5rem;">
+            <i class="fa-solid fa-triangle-exclamation" style="color: var(--accent-rose);"></i>
+            <span>Attendance Alerts</span>
+        </h3>
+        
+        <div id="alerts-list" class="alerts-panel">
+            <!-- Dynamic items go here -->
+            <div class="no-alerts">
+                <i class="fa-solid fa-circle-check" style="color: var(--accent-emerald); font-size: 1.5rem; margin-bottom: 0.5rem; display: block;"></i>
+                <span>All students satisfy the minimum threshold criteria.</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        loadDashboardData();
+        // Refresh every 10 seconds to keep live dashboard analytics updated
+        setInterval(loadDashboardData, 10000);
+    });
+
+    let trendsChartInstance = null;
+
+    async function loadDashboardData() {
+        try {
+            const response = await fetch('/api/analytics');
+            const data = await response.json();
+            
+            // Populate metrics counters
+            document.getElementById('stat-total-students').textContent = data.total_students;
+            document.getElementById('stat-present-today').textContent = data.present_today;
+            document.getElementById('stat-late-today').textContent = data.late_today;
+            document.getElementById('stat-avg-attendance').textContent = data.avg_attendance + '%';
+            
+            // Render trends chart
+            renderTrendsChart(data.weekly_trends);
+            
+            // Populate low attendance warnings
+            populateAlerts(data.low_attendance);
+        } catch (err) {
+            console.error('Failed to load dashboard data:', err);
+        }
+    }
+
+    function renderTrendsChart(trends) {
+        const ctx = document.getElementById('trendsChart').getContext('2d');
+        
+        if (trendsChartInstance) {
+            trendsChartInstance.destroy();
+        }
+        
+        trendsChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: trends.labels,
+                datasets: [
+                    {
+                        label: 'Present Students',
+                        data: trends.present,
+                        borderColor: '#00f2fe',
+                        backgroundColor: 'rgba(0, 242, 254, 0.05)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 3,
+                        pointBackgroundColor: '#00f2fe',
+                        pointBorderColor: '#00f2fe',
+                        pointHoverRadius: 6
+                    },
+                    {
+                        label: 'Absent Students',
+                        data: trends.absent,
+                        borderColor: '#ff007f',
+                        backgroundColor: 'rgba(255, 0, 127, 0.03)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 2,
+                        pointBackgroundColor: '#ff007f',
+                        pointBorderColor: '#ff007f',
+                        pointHoverRadius: 4,
+                        borderDash: [5, 5]
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        labels: {
+                            color: '#94a3b8',
+                            font: { family: 'Outfit', size: 12 }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { color: 'rgba(255, 255, 255, 0.03)' },
+                        ticks: { color: '#94a3b8', font: { family: 'Outfit' } }
+                    },
+                    y: {
+                        grid: { color: 'rgba(255, 255, 255, 0.03)' },
+                        ticks: { color: '#94a3b8', font: { family: 'Outfit' }, precision: 0 }
+                    }
+                }
+            }
+        });
+    }
+
+    function populateAlerts(lowAttendanceList) {
+        const container = document.getElementById('alerts-list');
+        
+        if (!lowAttendanceList || lowAttendanceList.length === 0) {
+            container.innerHTML = `
+                <div class="no-alerts">
+                    <i class="fa-solid fa-circle-check" style="color: var(--accent-emerald); font-size: 1.5rem; margin-bottom: 0.5rem; display: block;"></i>
+                    <span>All students satisfy the minimum threshold criteria.</span>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = '';
+        lowAttendanceList.forEach(student => {
+            const item = document.createElement('div');
+            item.className = 'alert-item';
+            item.innerHTML = `
+                <div class="alert-item-info">
+                    <h5>${student.name}</h5>
+                    <p>Roll: ${student.roll_number}</p>
+                </div>
+                <div class="alert-item-rate">
+                    <span>${student.attendance_rate}%</span>
+                </div>
+            `;
+            container.appendChild(item);
+        });
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,236 @@
+{% extends "layout.html" %}
+
+{% block header_title %}
+    <h2>Attendance Logs Explorer</h2>
+    <p>View history, filter daily sheets, override student statuses, and export spreadsheet reports.</p>
+{% endblock %}
+
+{% block content %}
+<!-- Filtering Section -->
+<div class="glass-card" style="margin-bottom: 1.5rem;">
+    <div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; align-items: flex-end;">
+        <div class="form-group" style="margin-bottom:0;">
+            <label for="filter-search">Search student</label>
+            <div style="position: relative;">
+                <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary);"></i>
+                <input type="text" id="filter-search" class="form-control" style="padding-left: 2.75rem; width: 100%;" placeholder="Search by name or roll number..." oninput="loadLogs()">
+            </div>
+        </div>
+        
+        <div class="form-group" style="margin-bottom:0;">
+            <label for="filter-date">Date filter</label>
+            <input type="date" id="filter-date" class="form-control" onchange="loadLogs()">
+        </div>
+        
+        <div class="form-group" style="margin-bottom:0;">
+            <label for="filter-status">Status filter</label>
+            <select id="filter-status" class="form-control" onchange="loadLogs()">
+                <option value="">All Statuses</option>
+                <option value="Present">Present</option>
+                <option value="Late">Late</option>
+                <option value="Absent">Absent</option>
+            </select>
+        </div>
+        
+        <div style="display: flex; gap: 0.5rem;">
+            <button class="btn btn-secondary" style="flex: 1;" onclick="clearFilters()" title="Reset Filters">
+                <i class="fa-solid fa-arrows-rotate"></i>
+            </button>
+            <button class="btn btn-primary" style="flex: 2;" onclick="exportCSV()">
+                <i class="fa-solid fa-file-excel"></i>
+                <span>Export CSV</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Logs list -->
+<div class="glass-card">
+    <div class="table-container">
+        <table class="custom-table">
+            <thead>
+                <tr>
+                    <th>Student Details</th>
+                    <th>Roll Number</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Status</th>
+                    <th>Method</th>
+                    <th style="text-align: right;">Manual Override</th>
+                </tr>
+            </thead>
+            <tbody id="logs-table-body">
+                <tr>
+                    <td colspan="7" style="text-align: center; color: var(--text-secondary); padding: 3rem 0;">
+                        <i class="fa-solid fa-circle-notch fa-spin" style="font-size: 2rem; color: var(--accent-primary); margin-bottom: 0.75rem; display: block;"></i>
+                        Loading database logs...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Manual Marking Dialog Modal -->
+<div id="override-modal" class="modal-backdrop" style="display:none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center;">
+    <div class="glass-card" style="width: 100%; max-width: 400px; margin: 1.5rem; animation: modalSlide 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
+        <h3 style="font-size: 1.15rem; font-weight: 600; margin-bottom: 1.5rem;" id="modal-title">Manual Attendance Override</h3>
+        
+        <input type="hidden" id="override-student-id">
+        <input type="hidden" id="override-log-date">
+        
+        <div class="form-group">
+            <label for="override-status">New Attendance Status</label>
+            <select id="override-status" class="form-control">
+                <option value="Present">Present</option>
+                <option value="Late">Late</option>
+                <option value="Absent">Absent</option>
+            </select>
+        </div>
+        
+        <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 2rem;">
+            <button class="btn btn-secondary" onclick="closeOverrideModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="submitOverride()">Update Status</button>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes modalSlide {
+    from { transform: translateY(30px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // Set date filter to today's date by default
+        const todayStr = new Date().toISOString().split('T')[0];
+        document.getElementById('filter-date').value = todayStr;
+        loadLogs();
+    });
+
+    async function loadLogs() {
+        const search = document.getElementById('filter-search').value;
+        const date = document.getElementById('filter-date').value;
+        const status = document.getElementById('filter-status').value;
+        
+        let url = '/api/attendance?';
+        if (search) url += `search=${encodeURIComponent(search)}&`;
+        if (date) url += `date=${date}&`;
+        if (status) url += `status=${status}&`;
+        
+        try {
+            const response = await fetch(url);
+            const logs = await response.json();
+            renderLogsTable(logs);
+        } catch (err) {
+            showToast('Failed to load logs', 'error');
+        }
+    }
+
+    function renderLogsTable(logs) {
+        const body = document.getElementById('logs-table-body');
+        
+        if (logs.length === 0) {
+            body.innerHTML = `
+                <tr>
+                    <td colspan="7" style="text-align: center; color: var(--text-secondary); padding: 3rem 0;">
+                        No logs match the current filters.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+        
+        body.innerHTML = '';
+        logs.forEach(log => {
+            let badgeClass = '';
+            if (log.status === 'Present') badgeClass = 'badge-present';
+            else if (log.status === 'Late') badgeClass = 'badge-late';
+            else if (log.status === 'Absent') badgeClass = 'badge-absent';
+            
+            const badge = `<span class="badge ${badgeClass}">${log.status}</span>`;
+            
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td>
+                    <div style="font-weight: 600;">${log.name}</div>
+                </td>
+                <td>${log.roll_number}</td>
+                <td>${log.date}</td>
+                <td>${log.time}</td>
+                <td>${badge}</td>
+                <td>
+                    <span style="font-size:0.8rem; opacity:0.8; font-family: monospace;">
+                        ${log.verification_method.toUpperCase()}
+                    </span>
+                </td>
+                <td style="text-align: right;">
+                    <button class="btn btn-secondary" style="padding: 0.4rem 0.6rem; font-size: 0.8rem;" onclick="openOverrideModal(${log.student_id}, '${log.name}', '${log.date}', '${log.status}')">
+                        <i class="fa-solid fa-user-pen"></i>
+                        <span>Edit</span>
+                    </button>
+                </td>
+            `;
+            body.appendChild(row);
+        });
+    }
+
+    function clearFilters() {
+        document.getElementById('filter-search').value = '';
+        document.getElementById('filter-date').value = '';
+        document.getElementById('filter-status').value = '';
+        loadLogs();
+    }
+
+    function openOverrideModal(studentId, name, date, currentStatus) {
+        document.getElementById('override-student-id').value = studentId;
+        document.getElementById('override-log-date').value = date;
+        document.getElementById('override-status').value = currentStatus;
+        document.getElementById('modal-title').textContent = `Override: ${name}`;
+        
+        const modal = document.getElementById('override-modal');
+        modal.style.display = 'flex';
+    }
+
+    function closeOverrideModal() {
+        document.getElementById('override-modal').style.display = 'none';
+    }
+
+    async function submitOverride() {
+        const student_id = document.getElementById('override-student-id').value;
+        const date = document.getElementById('override-log-date').value;
+        const status = document.getElementById('override-status').value;
+        
+        try {
+            const response = await fetch('/api/attendance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ student_id, date, status })
+            });
+            const result = await response.json();
+            
+            if (result.success) {
+                showToast(result.message, 'success');
+                closeOverrideModal();
+                loadLogs();
+            } else {
+                showToast(result.message || 'Failed to update attendance', 'error');
+            }
+        } catch (err) {
+            showToast('Network error updating log', 'error');
+        }
+    }
+
+    function exportCSV() {
+        const date = document.getElementById('filter-date').value;
+        let url = '/api/export';
+        if (date) url += `?date=${date}`;
+        window.location.href = url;
+        showToast('Exporting attendance spreadsheet...', 'info');
+    }
+</script>
+{% endblock %}

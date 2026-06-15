@@ -1,0 +1,299 @@
+{% extends "layout.html" %}
+
+{% block header_title %}
+    <h2>Live Scanner Console</h2>
+    <p>Real-time face detection, recognition embedding matches, and log streams.</p>
+{% endblock %}
+
+{% block content %}
+<!-- Session Control Panel -->
+<div class="glass-card" id="session-control-panel" style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+    <div style="display: flex; align-items: center; gap: 1rem;">
+        <div id="session-indicator" style="display: flex; align-items: center; gap: 0.6rem;">
+            <span id="session-dot" style="width: 12px; height: 12px; border-radius: 50%; background: var(--text-secondary); display: inline-block; transition: all 0.4s ease;"></span>
+            <div>
+                <span id="session-label" style="font-weight: 700; font-size: 1rem; letter-spacing: 0.04em;">SESSION PAUSED</span>
+                <p id="session-sublabel" style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.15rem;">Camera is active but attendance is <strong>not</strong> being recorded.</p>
+            </div>
+        </div>
+    </div>
+    <div style="display: flex; gap: 0.75rem; align-items: center;">
+        <button class="btn btn-primary" id="btn-start-session" onclick="toggleSession('start')" style="padding: 0.7rem 1.5rem; font-size: 0.9rem; gap: 0.5rem;">
+            <i class="fa-solid fa-play"></i>
+            <span>Start Attendance Session</span>
+        </button>
+        <button class="btn btn-danger" id="btn-end-session" onclick="toggleSession('end')" style="padding: 0.7rem 1.5rem; font-size: 0.9rem; gap: 0.5rem; display: none;">
+            <i class="fa-solid fa-stop"></i>
+            <span>End Session &amp; Mark Absentees</span>
+        </button>
+    </div>
+</div>
+
+<div class="live-grid">
+    <!-- Left: Video Viewport -->
+    <div class="glass-card" style="padding: 1.25rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <h3 style="font-size: 1.1rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem;">
+                <span class="pulse-indicator" id="cam-pulse" style="display: inline-block; width: 8px; height: 8px; background: var(--text-secondary); border-radius: 50%; transition: all 0.4s ease;"></span>
+                <span>Active Camera Stream</span>
+            </h3>
+            <span style="font-size: 0.75rem; color: var(--text-secondary); font-family: monospace;" id="cam-resolution">640 x 480 px</span>
+        </div>
+        
+        <div class="camera-viewport">
+            <img src="{{ url_for('video.video_feed') }}" class="camera-feed-img" alt="Camera Stream Feed" id="video-stream-img">
+            <div class="scanner-overlay">
+                <div class="scanner-line"></div>
+            </div>
+            <div class="camera-hud-info">
+                <span id="hud-status">MODE: PAUSED</span><br>
+                <span>ENGINE: OpenCV YuNet + SFace</span><br>
+                <span id="hud-clock">TIME: --:--:--</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Right: Real-time logs list -->
+    <div class="glass-card live-log-container">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color);">
+            <h3 style="font-size: 1.1rem; font-weight: 600;">Recognized Activity Log</h3>
+            <button class="btn btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="clearSessionLogs()">
+                <i class="fa-solid fa-trash-can"></i>
+                <span>Clear List</span>
+            </button>
+        </div>
+        
+        <div id="live-activity-list" class="live-log-list">
+            <!-- Dynamic elements go here -->
+            <div style="text-align: center; color: var(--text-secondary); margin: auto; padding: 2rem 0;">
+                <i class="fa-solid fa-circle-notch fa-spin" style="font-size: 2rem; color: var(--accent-primary); margin-bottom: 0.75rem;"></i>
+                <p>Waiting for face detection logs...</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes pulse {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.5); opacity: 0.4; }
+    100% { transform: scale(1); opacity: 1; }
+}
+@keyframes glow-recording {
+    0%, 100% { box-shadow: 0 0 6px var(--accent-emerald); }
+    50% { box-shadow: 0 0 18px var(--accent-emerald), 0 0 30px rgba(16, 185, 129, 0.25); }
+}
+.session-recording #session-dot {
+    background: var(--accent-emerald) !important;
+    animation: glow-recording 1.8s ease-in-out infinite;
+}
+.session-recording #cam-pulse {
+    background: var(--accent-rose) !important;
+    box-shadow: 0 0 10px var(--accent-rose);
+    animation: pulse 1.5s infinite;
+}
+.session-recording #session-control-panel {
+    border: 1px solid rgba(16, 185, 129, 0.25);
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let loggedStudentsToday = new Set();
+    let pollInterval = null;
+    let isSessionActive = false;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // Fetch current session state first
+        fetchSessionStatus();
+        
+        // Start system clock HUD
+        startHUDClock();
+        
+        // Start polling attendance logs today
+        pollLogs();
+        pollInterval = setInterval(pollLogs, 3000);
+    });
+
+    // Clean up interval on leave
+    window.addEventListener('beforeunload', () => {
+        if (pollInterval) clearInterval(pollInterval);
+    });
+
+    // ── Session Control ──────────────────────────
+    async function fetchSessionStatus() {
+        try {
+            const res = await fetch('/video/session/status');
+            const data = await res.json();
+            updateSessionUI(data.active);
+            if (!data.active) {
+                // Auto-start session on page load so it is active immediately
+                toggleSession('start');
+            }
+        } catch (err) {
+            console.error('Failed to fetch session status:', err);
+        }
+    }
+
+    async function toggleSession(action) {
+        // Confirm before ending session
+        if (action === 'end') {
+            if (!confirm('End the attendance session?\n\nAll students who have not been marked Present or Late today will be automatically recorded as Absent.')) {
+                return;
+            }
+        }
+
+        try {
+            const res = await fetch('/video/session/toggle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                updateSessionUI(data.active);
+                showToast(data.message, 'success');
+                if (action === 'start') {
+                    // Clear frontend session log cache
+                    loggedStudentsToday.clear();
+                    const listContainer = document.getElementById('live-activity-list');
+                    listContainer.innerHTML = `
+                        <div style="text-align: center; color: var(--text-secondary); margin: auto; padding: 2rem 0;">
+                            <i class="fa-solid fa-camera" style="font-size: 2rem; margin-bottom: 0.75rem; color: var(--border-color);"></i>
+                            <p>No attendance logs marked in this session.</p>
+                        </div>
+                    `;
+                }
+                pollLogs();
+            } else {
+                showToast(data.message || 'Failed to toggle session', 'error');
+            }
+        } catch (err) {
+            showToast('Network error while toggling session', 'error');
+        }
+    }
+
+    function updateSessionUI(active) {
+        isSessionActive = active;
+        const panel = document.getElementById('session-control-panel');
+        const label = document.getElementById('session-label');
+        const sublabel = document.getElementById('session-sublabel');
+        const btnStart = document.getElementById('btn-start-session');
+        const btnEnd = document.getElementById('btn-end-session');
+        const hudStatus = document.getElementById('hud-status');
+
+        if (active) {
+            panel.classList.add('session-recording');
+            label.textContent = 'SESSION RECORDING';
+            label.style.color = 'var(--accent-emerald)';
+            sublabel.innerHTML = 'Attendance is being <strong>recorded</strong>. Recognized faces are logged automatically.';
+            btnStart.style.display = 'none';
+            btnEnd.style.display = 'inline-flex';
+            hudStatus.textContent = 'MODE: RECORDING';
+            hudStatus.style.color = '#10b981';
+        } else {
+            panel.classList.remove('session-recording');
+            label.textContent = 'SESSION PAUSED';
+            label.style.color = '';
+            sublabel.innerHTML = 'Camera is active but attendance is <strong>not</strong> being recorded.';
+            btnStart.style.display = 'inline-flex';
+            btnEnd.style.display = 'none';
+            hudStatus.textContent = 'MODE: PAUSED';
+            hudStatus.style.color = '';
+        }
+    }
+
+    // ── Clock & Logs ──────────────────────────
+    function startHUDClock() {
+        const hud = document.getElementById('hud-clock');
+        setInterval(() => {
+            const now = new Date();
+            hud.textContent = 'TIME: ' + now.toTimeString().split(' ')[0];
+        }, 1000);
+    }
+
+    async function pollLogs() {
+        try {
+            const response = await fetch(`/api/attendance?date=today`);
+            const logs = await response.json();
+            
+            const listContainer = document.getElementById('live-activity-list');
+            
+            if (logs.length === 0) {
+                listContainer.innerHTML = `
+                    <div style="text-align: center; color: var(--text-secondary); margin: auto; padding: 2rem 0;">
+                        <i class="fa-solid fa-camera" style="font-size: 2rem; margin-bottom: 0.75rem; color: var(--border-color);"></i>
+                        <p>No attendance logs marked today.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Clear spinner/empty message
+            if (listContainer.querySelector('.fa-spin') || listContainer.querySelector('.fa-camera')) {
+                listContainer.innerHTML = '';
+            }
+            
+            // Render logs in list
+            logs.forEach((log) => {
+                // If it's a new log in this session, show a toast notification
+                if (!loggedStudentsToday.has(log.id)) {
+                    loggedStudentsToday.add(log.id);
+                    
+                    // Display toast alert for non-absent entries
+                    if (log.status !== 'Absent') {
+                        showToast(`Recognized: ${log.name} marked ${log.status}`, 'success');
+                    }
+                    
+                    // Pick badge style
+                    let badgeClass = 'badge-present';
+                    let badgeIcon = 'fa-circle-check';
+                    let badgeText = log.status;
+                    if (log.status === 'Late') {
+                        badgeClass = 'badge-late';
+                        badgeIcon = 'fa-clock';
+                    } else if (log.status === 'Absent') {
+                        badgeClass = 'badge-absent';
+                        badgeIcon = 'fa-circle-xmark';
+                    }
+                    
+                    // Create element and prepend
+                    const item = document.createElement('div');
+                    item.className = 'live-log-item';
+                    item.id = `log-row-${log.id}`;
+                    item.innerHTML = `
+                        <img src="/static/registered_faces/${log.roll_number}.png" class="live-log-pic" onerror="this.src='https://api.dicebear.com/7.x/bottts/svg?seed=${log.roll_number}'">
+                        <div class="live-log-details">
+                            <h6>${log.name}</h6>
+                            <p>Roll: ${log.roll_number}</p>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.75rem;">
+                            <span class="badge ${badgeClass}" style="font-size: 0.72rem;"><i class="fa-solid ${badgeIcon}"></i> ${badgeText}</span>
+                            <div class="live-log-time">
+                                <span>${log.time}</span>
+                            </div>
+                        </div>
+                    `;
+                    
+                    // Prepend to top
+                    listContainer.insertBefore(item, listContainer.firstChild);
+                }
+            });
+        } catch (err) {
+            console.error('Error fetching real-time logs:', err);
+        }
+    }
+
+    function clearSessionLogs() {
+        loggedStudentsToday.clear();
+        document.getElementById('live-activity-list').innerHTML = `
+            <div style="text-align: center; color: var(--text-secondary); margin: auto; padding: 2rem 0;">
+                <p>Log cache cleared. Real-time entries will load automatically.</p>
+            </div>
+        `;
+        showToast('Activity view refreshed', 'info');
+    }
+</script>
+{% endblock %}

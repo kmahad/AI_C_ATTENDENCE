@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smart Attendance System</title>
+    
+    <!-- Fonts and Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    
+    <!-- ChartJS -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="logo-container">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-brain"></i>
+                </div>
+                <div class="logo-text">
+                    <h1>AI ATTEND</h1>
+                    <p>SMART TRACK</p>
+                </div>
+            </div>
+            
+            <nav class="nav-menu">
+                <li class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+                    <a href="{{ url_for('views.dashboard') }}">
+                        <i class="fa-solid fa-chart-pie"></i>
+                        <span>Dashboard</span>
+                    </a>
+                </li>
+                <li class="nav-item {% if active_page == 'live' %}active{% endif %}">
+                    <a href="{{ url_for('views.live') }}">
+                        <i class="fa-solid fa-video"></i>
+                        <span>Live Webcam</span>
+                    </a>
+                </li>
+                <li class="nav-item {% if active_page == 'students' %}active{% endif %}">
+                    <a href="{{ url_for('views.students') }}">
+                        <i class="fa-solid fa-user-graduate"></i>
+                        <span>Students</span>
+                    </a>
+                </li>
+                <li class="nav-item {% if active_page == 'history' %}active{% endif %}">
+                    <a href="{{ url_for('views.history') }}">
+                        <i class="fa-solid fa-calendar-days"></i>
+                        <span>Logs & History</span>
+                    </a>
+                </li>
+                <li class="nav-item {% if active_page == 'settings' %}active{% endif %}">
+                    <a href="{{ url_for('views.settings') }}">
+                        <i class="fa-solid fa-gears"></i>
+                        <span>Settings</span>
+                    </a>
+                </li>
+            </nav>
+            
+            <div class="sidebar-footer">
+                <form action="{{ url_for('auth.logout') }}" method="POST">
+                    <button type="submit" class="logout-btn">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                        <span>Sign Out</span>
+                    </button>
+                </form>
+            </div>
+        </aside>
+        
+        <!-- Main Panel Content -->
+        <main class="main-content">
+            <header class="header-panel">
+                <div class="header-title">
+                    {% block header_title %}{% endblock %}
+                </div>
+                
+                <div class="header-actions">
+                    <div class="admin-badge">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span>Admin</span>
+                    </div>
+                </div>
+            </header>
+            
+            <section class="content-body">
+                {% block content %}{% endblock %}
+            </section>
+        </main>
+    </div>
+    
+    <!-- Toast Notifications Engine -->
+    <div id="toast-container" class="toast-container"></div>
+    
+    <!-- Main Script Logic -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
