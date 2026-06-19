@@ -31,8 +31,20 @@ class Attendance(db.Model):
 
     student = db.relationship('Student', backref=db.backref('attendance_records', lazy=True, cascade="all, delete-orphan"))
 
+    def __init__(self, student_id: int, date: str, time: str,
+                 status: str = 'Present', verification_method: str = 'Face'):
+        self.student_id = student_id
+        self.date = date
+        self.time = time
+        self.status = status
+        self.verification_method = verification_method
+
 class Setting(db.Model):
     __tablename__ = 'settings'
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(100), unique=True, nullable=False)
     value = db.Column(db.Text, nullable=True)
+
+    def __init__(self, key: str, value: str | None = None):
+        self.key = key
+        self.value = value

@@ -49,7 +49,6 @@ def log_attendance(app_instance, student_id, student_name, method='Face'):
         
         db.session.remove()
         return logged
-    return False
 
 # Cache for registered students: (id, name, roll_number, embedding_array)
 # This prevents querying the database on every frame.
@@ -112,7 +111,11 @@ def gen_frames(app_instance):
 
     # Initialize QR & Barcode Detectors
     qr_detector = cv2.QRCodeDetector()
-    barcode_detector = cv2.barcode.BarcodeDetector()
+    barcode_detector = None
+    try:
+        barcode_detector = cv2.barcode.BarcodeDetector()
+    except Exception:
+        print("Warning: Barcode detector not available in this OpenCV build.")
 
     # Track attendance logged during this specific stream session
     # student_id -> timestamp
@@ -149,21 +152,34 @@ def gen_frames(app_instance):
         frame = cv2.flip(frame, 1)
 
         # 1. Scan for ID Cards (QR Codes & Barcodes)
-        qr_data, qr_points, _ = qr_detector.detectAndDecode(frame)
         scanned_roll = None
         scanned_pts = None
         
-        if qr_data:
-            scanned_roll = qr_data.strip()
-            scanned_pts = qr_points
-        else:
-            bc_ok, bc_info, bc_type, bc_points = barcode_detector.detectAndDecodeWithType(frame)
-            if bc_ok and bc_info:
-                for item in bc_info:
-                    if item:
-                        scanned_roll = item.strip()
-                        scanned_pts = bc_points
-                        break
+        try:
+            qr_data, qr_points, _ = qr_detector.detectAndDecode(frame)
+            if qr_data:
+                scanned_roll = qr_data.strip()
+                if qr_points is not None:
+                    scanned_pts = qr_points
+        except Exception:
+            pass
+        
+        if not scanned_roll and barcode_detector is not None:
+            try:
+                bc_result = barcode_detector.detectAndDecodeWithType(frame)
+                # Return signature varies: (retval, info, type, pts) or (info, type, pts)
+                if len(bc_result) == 4:
+                    _, bc_info, bc_type, bc_points = bc_result
+                else:
+                    bc_info, bc_type, bc_points = bc_result
+                if bc_info:
+                    for item in bc_info:
+                        if item:
+                            scanned_roll = item.strip()
+                            scanned_pts = bc_points
+                            break
+            except Exception:
+                pass
         
         if scanned_roll:
             student_id = None
